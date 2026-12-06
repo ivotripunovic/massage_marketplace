@@ -566,11 +566,17 @@ class TourStop(models.Model):
 
     MAX_UPCOMING_STOPS = 20
     MAX_DURATION_DAYS = 90
+    # How far back a provider may date the start of a new stop: lets them
+    # record a visit they are already on, and absorbs timezone differences
+    # between the provider and the server.
+    MAX_BACKDATE_DAYS = 7
 
     provider = models.ForeignKey(
         Provider, on_delete=models.CASCADE, related_name="tour_stops"
     )
-    city = models.ForeignKey(City, on_delete=models.PROTECT, related_name="tour_stops")
+    # CASCADE: a stop without a city is meaningless, and PROTECT would block
+    # deleting any City/Country that has ever had a stop (incl. finished ones).
+    city = models.ForeignKey(City, on_delete=models.CASCADE, related_name="tour_stops")
     start_date = models.DateField()
     end_date = models.DateField()
     note = models.CharField(
@@ -613,6 +619,8 @@ class TourStop(models.Model):
             )
         # R3 applies on creation only; finished stops are kept (R7) and must
         # not block re-saving them, e.g. via the admin inline.
+        # The start-date limit (R3b) is a provider-form rule, so admin can
+        # still record a visit that has already started.
         if self._state.adding and self.end_date < timezone.localdate():
             errors.setdefault("end_date", "End date cannot be in the past.")
         if errors:

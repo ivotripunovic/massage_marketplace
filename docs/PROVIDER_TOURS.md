@@ -53,11 +53,11 @@ details on the profile. No booking or request flow is added.
 |---|------|
 | R1 | A tour stop is one **city** in an active country (the country comes from the city) plus an **inclusive** date range `start_date … end_date`. |
 | R2 | `end_date ≥ start_date`. |
-| R3 | `end_date` must not be in the past when the stop is created. Finished stops stay valid, so admin can still save them. |
+| R3 | `end_date` must not be in the past when the stop is created. In the provider form, `start_date` may be at most 7 days in the past (`TourStop.MAX_BACKDATE_DAYS`), so a visit already under way can be recorded. Admin is not limited on `start_date`. Finished stops stay valid, so admin can still save them. |
 | R4 | A single stop lasts at most **90 days**. |
 | R5 | A provider's stops must not overlap each other. |
 | R6 | A provider can have at most **20** current or upcoming stops. |
-| R7 | Past stops (`end_date < today`) are never shown to clients. They are kept in the database. |
+| R7 | Past stops (`end_date < today`) are never shown to clients. They are kept in the database, unless their city is deleted: deleting a City (or its Country/Continent) deletes its stops too. |
 | R8 | Only providers that are already listable appear in search: active subscription and verified email. |
 | R9 | While one of a provider's stops overlaps the search window, the provider is **hidden from their home city and country** results (see §4). |
 

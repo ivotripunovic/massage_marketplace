@@ -509,9 +509,14 @@ class ProviderDirectoryView(ListView):
             elif attr_def.data_type == ProviderAttributeDefinition.DATA_TYPE_INTEGER:
                 if self.request.GET.get(f"attr_{attr_def.id}_min", "").strip():
                     active_filter_count += 1
+        # Tour dates live in the sidebar too, so they count and get cleared.
+        # Without a location they only label who is away, so don't count them.
+        has_location = context["current_country_id"] or context["current_city_id"]
+        if window.dates_given and has_location:
+            active_filter_count += 1
         context["active_filter_count"] = active_filter_count
 
-        # Base filter params (just country_id / city_id / keyword, no advanced filters)
+        # Base filter params for the Clear link: location + keyword only (no sidebar filters, no dates)
         base_params = {}
         if context["current_country_id"]:
             base_params["country_id"] = context["current_country_id"]
@@ -519,9 +524,6 @@ class ProviderDirectoryView(ListView):
             base_params["city_id"] = context["current_city_id"]
         if context["current_keyword"]:
             base_params["keyword"] = context["current_keyword"]
-        if window.dates_given:
-            base_params["date_from"] = context["current_date_from"]
-            base_params["date_to"] = context["current_date_to"]
         context["base_filter_params"] = urlencode(base_params)
 
         return context

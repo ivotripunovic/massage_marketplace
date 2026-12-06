@@ -1,6 +1,9 @@
+from datetime import timedelta
+
 from django import forms
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import UploadedFile
+from django.utils import timezone
 from PIL import Image
 import io
 from providers.models import City, Provider, ProviderGalleryImage, TourStop
@@ -240,6 +243,18 @@ class TourStopForm(forms.ModelForm):
         if provider is not None:
             # Set before model validation so TourStop.clean() can check overlaps.
             self.instance.provider = provider
+
+    def clean_start_date(self):
+        """R3b: a new stop may start at most MAX_BACKDATE_DAYS before today."""
+        start_date = self.cleaned_data.get("start_date")
+        if start_date and not self.instance.pk:
+            earliest = timezone.localdate() - timedelta(days=TourStop.MAX_BACKDATE_DAYS)
+            if start_date < earliest:
+                raise ValidationError(
+                    "Start date can be at most "
+                    f"{TourStop.MAX_BACKDATE_DAYS} days in the past."
+                )
+        return start_date
 
     def clean(self):
         """Enforce the per-provider limit on current/upcoming stops (R6)."""

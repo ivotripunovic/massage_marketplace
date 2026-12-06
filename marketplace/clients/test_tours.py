@@ -97,6 +97,16 @@ class TourDirectorySearchTests(TestCase):
         self.assertIsNone(found[self.local.pk].tour_stop)
         self.assertContains(response, "Visiting")
 
+    def test_dates_count_as_filter_and_clear_link_drops_them(self):
+        response, _ = self._search(
+            city_id=self.loc["paris"].pk, date_from=self._day(12), date_to=self._day(14)
+        )
+        self.assertEqual(response.context["active_filter_count"], 1)
+        params = response.context["base_filter_params"]
+        self.assertIn(f"city_id={self.loc['paris'].pk}", params)
+        self.assertNotIn("date_from", params)
+        self.assertNotIn("date_to", params)
+
     def test_tour_city_within_window(self):
         _, found = self._search(
             city_id=self.loc["paris"].pk, date_from=self._day(12), date_to=self._day(14)
@@ -200,13 +210,15 @@ class TourDirectorySearchTests(TestCase):
         _, found = self._search(city_id=self.loc["paris"].pk, date_from="garbage")
         self.assertIn(self.touring.pk, found)
 
-    def test_dates_kept_in_filter_params(self):
+    def test_dates_without_location_not_counted_as_filter(self):
+        response, _ = self._search(date_from=self._day(12), date_to=self._day(14))
+        self.assertEqual(response.context["active_filter_count"], 0)
+
+    def test_dates_kept_for_nav_forms(self):
         response, _ = self._search(
             city_id=self.loc["paris"].pk, date_from=self._day(12), date_to=self._day(14)
         )
-        self.assertIn(
-            f"date_from={self._day(12)}", response.context["base_filter_params"]
-        )
+        self.assertEqual(response.context["current_date_from"], self._day(12))
         self.assertEqual(response.context["current_date_to"], self._day(14))
 
 

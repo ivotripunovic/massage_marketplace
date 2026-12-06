@@ -75,8 +75,22 @@ class TourStopModelTests(TestCase):
         stop.save()
         stop.full_clean()
 
-    def test_stop_already_started_is_allowed(self):
-        self._stop(-3, 3).full_clean()
+    def test_model_allows_started_stop(self):
+        """Admin may record a visit that already started (form limits providers)."""
+        self._stop(-30, 3).full_clean()
+
+    def test_existing_started_stop_can_be_revalidated(self):
+        stop = self._stop(-3, 3)
+        stop.save()
+        stop.full_clean()
+
+    def test_deleting_city_with_stops_cascades(self):
+        """Regression: PROTECT used to block deleting a City/Country."""
+        self._stop(-10, -5).save()
+        self._stop(1, 5).save()
+        self.loc["france"].delete()
+        self.assertFalse(TourStop.objects.exists())
+        self.assertTrue(Provider.objects.filter(pk=self.provider.pk).exists())
 
     def test_max_duration(self):
         self._stop(0, TourStop.MAX_DURATION_DAYS - 1).full_clean()
@@ -161,6 +175,21 @@ class TourStopFormTests(TestCase):
         form = TourStopForm(data=self._data(), provider=self.provider)
         self.assertFalse(form.is_valid())
         self.assertIn("city", form.errors)
+
+    def test_start_within_backdate_window_allowed(self):
+        form = TourStopForm(
+            data=self._data(start=-TourStop.MAX_BACKDATE_DAYS, end=3),
+            provider=self.provider,
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+
+    def test_start_beyond_backdate_window_rejected(self):
+        form = TourStopForm(
+            data=self._data(start=-TourStop.MAX_BACKDATE_DAYS - 1, end=3),
+            provider=self.provider,
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn("start_date", form.errors)
 
     def test_overlap_is_non_field_error(self):
         TourStop.objects.create(
