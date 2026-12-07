@@ -61,6 +61,10 @@ details on the profile. No booking or request flow is added.
 | R8 | Only providers that are already listable appear in search: active subscription and verified email. |
 | R9 | While one of a provider's stops overlaps the search window, the provider is **hidden from their home city and country** results (see §4). |
 
+The provider form checks R5 and R6 while holding a lock on the provider's row
+(`select_for_update` in `TourStopListCreateView.post`). Two submits sent at the
+same moment therefore run one after the other, and the second fails validation.
+
 ---
 
 ## 4. Search semantics

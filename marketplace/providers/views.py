@@ -11,6 +11,7 @@ from django.shortcuts import redirect, get_object_or_404
 from django.urls import reverse_lazy
 from django.contrib import messages
 from django import forms
+from django.db import transaction
 from django.http import HttpResponseForbidden
 from providers.models import (
     Provider,
@@ -1045,6 +1046,17 @@ class TourStopListCreateView(ProviderRequiredMixin, CreateView):
         kwargs = super().get_form_kwargs()
         kwargs["provider"] = self.get_provider()
         return kwargs
+
+    def post(self, request, *args, **kwargs):
+        # The overlap (R5) and limit (R6) checks read and then write, so lock
+        # the provider row while validating and saving: a concurrent submit
+        # (double-click, second tab) waits, then fails validation instead of
+        # saving an overlapping or 21st stop.
+        with transaction.atomic():
+            Provider.objects.select_for_update().filter(
+                pk=self.get_provider().pk
+            ).first()
+            return super().post(request, *args, **kwargs)
 
     def form_valid(self, form):
         form.instance.provider = self.get_provider()

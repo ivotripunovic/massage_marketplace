@@ -1,9 +1,13 @@
 """Tests for provider tour stops (docs/PROVIDER_TOURS.md)."""
 
+import threading
 from datetime import timedelta
+from unittest import mock, skipUnless
 
 from django.core.exceptions import ValidationError
-from django.test import TestCase
+from django.db import connection
+from django.db.models import QuerySet
+from django.test import Client, TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
 
@@ -286,6 +290,35 @@ class TourStopViewTests(TestCase):
         self.assertEqual(stop.provider, self.provider)
         self.assertEqual(stop.city, self.loc["paris"])
 
+    def test_post_validates_inside_transaction(self):
+        """#3: the overlap/limit checks must run under the provider lock."""
+        # TestCase already wraps each test in atomic blocks, so compare the
+        # nesting depth with the test's own rather than in_atomic_block.
+        depth = len(connection.atomic_blocks)
+        seen = []
+        real_clean = TourStopForm.clean
+
+        def spy(form):
+            seen.append(len(connection.atomic_blocks))
+            return real_clean(form)
+
+        with mock.patch.object(TourStopForm, "clean", spy):
+            self._post()
+        self.assertEqual(len(seen), 1)
+        self.assertGreater(seen[0], depth)
+
+    def test_post_locks_provider_row(self):
+        locked = []
+        real = QuerySet.select_for_update
+
+        def spy(qs, *args, **kwargs):
+            locked.append(qs.model)
+            return real(qs, *args, **kwargs)
+
+        with mock.patch.object(QuerySet, "select_for_update", spy):
+            self._post()
+        self.assertEqual(locked, [Provider])
+
     def test_invalid_post_rerenders_with_city(self):
         response = self._post(start=5, end=1)
         self.assertEqual(response.status_code, 200)
@@ -359,6 +392,41 @@ class TourStopViewTests(TestCase):
         self.assertIsNone(response.context["next_tour_stop"])
         self.assertContains(response, "No upcoming tour stops")
         self.assertContains(response, reverse("tour_manage"))
+
+
+@skipUnless(connection.vendor == "postgresql", "needs row locks (PostgreSQL)")
+class TourStopConcurrencyTests(TransactionTestCase):
+    """#3: two simultaneous submits must not both save (R5/R6)."""
+
+    def test_concurrent_overlapping_posts_save_one_stop(self):
+        loc = make_location()
+        provider = make_provider()
+        today = timezone.localdate()
+        data = {
+            "city": loc["paris"].pk,
+            "start_date": (today + timedelta(days=1)).isoformat(),
+            "end_date": (today + timedelta(days=3)).isoformat(),
+        }
+        barrier = threading.Barrier(2)
+        statuses = []
+
+        def submit():
+            client = Client()
+            client.login(email="provider@test.com", password="testpass123")
+            barrier.wait()
+            try:
+                statuses.append(client.post(reverse("tour_manage"), data).status_code)
+            finally:
+                connection.close()
+
+        threads = [threading.Thread(target=submit) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        self.assertEqual(sorted(statuses), [200, 302])
+        self.assertEqual(TourStop.objects.filter(provider=provider).count(), 1)
 
 
 class TourStopAdminTests(TestCase):
